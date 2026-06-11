@@ -1,0 +1,119 @@
+# OpenClaw + the AI portfolio repos on one private Docker network (clawnet).
+#
+# The Gateway stays on localhost (127.0.0.1:18789); reach it remotely ONLY via Tailscale
+# (see INTEGRATION.md → Security). Nothing here is bound to 0.0.0.0 / the public internet.
+#
+# Compose Spec — no top-level `version:` key (it is obsolete and ignored by modern Compose).
+#
+# Layout assumed (siblings of this folder):
+#   ../self-hosted-ai (Ollama)   ../ai-job-aggregator   ../mcp-erp-server   ../ai-agents-framework
+#
+# Note: terraform-aws-modules is deployment infrastructure (IaC), NOT a runtime service,
+# so it is intentionally absent from this compose file. See INTEGRATION.md → Repo map.
+
+services:
+  openclaw:
+    # Pin a concrete tag for reproducible deploys. `latest` and the host-daemon install
+    # (`npm i -g openclaw@latest`) are documented alternatives — see INTEGRATION.md → Install.
+    image: ghcr.io/openclaw/openclaw:0.9
+    container_name: openclaw
+    restart: unless-stopped
+    ports:
+      # loopback ONLY — never bind 0.0.0.0. Remote access is exclusively via Tailscale.
+      - "127.0.0.1:18789:18789"
+    expose:
+      - "18789"
+    volumes:
+      - ~/.openclaw:/root/.openclaw   # config + workspace (openclaw.json, AGENTS.md, skills/…)
+    networks: [clawnet]
+    depends_on:
+      ollama:
+        condition: service_healthy
+      job-aggregator:
+        condition: service_healthy
+      mcp-erp:
+        condition: service_healthy
+      agents:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "openclaw", "gateway", "status"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  ollama:
+    # Model provider from the self-hosted-ai repo. Pull llama3.1 after first boot:
+    #   docker exec -it ollama ollama pull llama3.1
+    image: ollama/ollama:0.5
+    container_name: ollama
+    restart: unless-stopped
+    expose:
+      - "11434"
+    volumes:
+      - ollama:/root/.ollama
+    networks: [clawnet]
+    healthcheck:
+      # ollama ships a CLI; `ollama list` returns non-zero until the server is up.
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  job-aggregator:
+    # ai-job-aggregator: Python 3.11+ Playwright collector + FastAPI HTTP layer.
+    build: ../ai-job-aggregator
+    container_name: job-aggregator
+    restart: unless-stopped
+    env_file: ../ai-job-aggregator/.env
+    expose:
+      - "8000"
+    networks: [clawnet]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  mcp-erp:
+    # mcp-erp-server: Python 3.11+ MCP server in demo mode, READONLY=true, no real client data.
+    build: ../mcp-erp-server
+    container_name: mcp-erp
+    command: ["python", "-m", "mcp_server", "--demo"]   # demo data only
+    restart: unless-stopped
+    environment:
+      - READONLY=true
+    expose:
+      - "8069"
+    networks: [clawnet]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8069/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  agents:
+    # ai-agents-framework: Python 3.11+ FastAPI/asyncio task runner, multi-model + memory.
+    build: ../ai-agents-framework
+    container_name: agents
+    restart: unless-stopped
+    env_file: ../ai-agents-framework/.env
+    expose:
+      - "9000"
+    networks: [clawnet]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  clawnet:
+    driver: bridge
+
+volumes:
+  ollama:

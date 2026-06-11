@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/requirements.txt
+
+      - name: Validate openclaw.json (JSON5)
+        run: |
+          python -c "import json5; json5.load(open('openclaw.json')); print('openclaw.json: valid JSON5')"
+
+      - name: Validate docker-compose.yml (YAML)
+        run: |
+          python -c "import yaml; yaml.safe_load(open('docker-compose.yml')); print('docker-compose.yml: valid YAML')"
+
+      - name: Run pytest
+        run: pytest
+
+      - name: Compose-spec smoke check
+        # Docker (with the compose plugin) is preinstalled on ubuntu-latest runners.
+        run: ./scripts/compose-config-check.sh

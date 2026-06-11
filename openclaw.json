@@ -1,0 +1,96 @@
+{
+  // OpenClaw config — place at ~/.openclaw/openclaw.json
+  // OpenClaw uses a JSON5 dialect: unquoted keys, // comments and trailing commas are fine.
+  //
+  // This file is the single source of truth for: the agent's model, sandboxing,
+  // who is allowed to drive the bot, the tool deny-policy, the native MCP wiring
+  // for the demo ERP, and the scheduled "heartbeat" cron jobs.
+  //
+  // After editing, validate with:  openclaw doctor
+
+  agent: {
+    // Default model is fully LOCAL and private via your self-hosted-ai (Ollama) stack.
+    // We standardize on llama3.1 (not llama3) because its tool-calling is more reliable
+    // for agentic skill use. Pull it once: `ollama pull llama3.1` inside the ollama container.
+    model: "ollama/llama3.1",
+
+    // Cost-vs-capability tradeoff:
+    //   - ollama/llama3.1  → free, private, on your hardware; good enough for most ops queries.
+    //   - a flagship model → far stronger multi-step reasoning, but costs per-token and sends
+    //                        prompts off-box. It also requires an API key configured in the
+    //                        ai-agents-framework (.env), NOT here.
+    // To promote a flagship to primary, set `model` above and keep Ollama as the failover here:
+    // fallbackModel: "anthropic/claude-3-7-sonnet-latest",  // requires ANTHROPIC_API_KEY in ai-agents-framework/.env
+  },
+
+  agents: {
+    defaults: {
+      workspace: "~/.openclaw/workspace",
+      sandbox: {
+        // Sandbox every non-main session. Your DM "main" session keeps host access;
+        // channels/groups and any paired-but-not-owner context run sandboxed.
+        mode: "non-main",
+        // Run sandboxed sessions inside throwaway Docker containers so a hostile prompt
+        // cannot touch the host filesystem, the Gateway, or your other containers.
+        backend: "docker",
+      },
+    },
+  },
+
+  // Tool policy — applies to sandboxed (non-main) sessions.
+  // Inbound DMs are UNTRUSTED input. Even though only you are paired, deny the dangerous
+  // tools by default so a prompt-injection cannot escalate. Re-enable per-session if needed.
+  tools: {
+    sandbox: {
+      deny: ["browser", "cron", "gateway", "docker"],
+      // shell/files remain available but are confined to the sandbox container's FS.
+    },
+  },
+
+  // Only YOU drive this. Pair your own account; everyone else is ignored.
+  channels: {
+    telegram: {
+      dmPolicy: "pairing",   // unknown senders get a pairing code and are NOT processed
+      // Your numeric Telegram user id. Get it by messaging @userinfobot on Telegram.
+      // This array MUST contain ONLY the owner's id — no group ids, no extra users.
+      allowFrom: ["<your-telegram-numeric-id>"],
+    },
+
+    // Optional Slack channel — fully formed, left commented out. Uncomment, set the ids,
+    // and put the tokens in .env (SLACK_BOT_TOKEN / SLACK_APP_TOKEN) to enable.
+    // slack: {
+    //   dmPolicy: "pairing",
+    //   allowFrom: ["U0XXXXXXX"],   // your Slack member id (Profile → ⋯ → Copy member ID)
+    // },
+  },
+
+  // Native MCP wiring for the demo ERP. Recommended over the skill-style HTTP shim:
+  // OpenClaw speaks MCP directly, so list_invoices / get_partner / search_products show up
+  // as first-class tools with typed params. The mcp-erp-server runs READONLY=true in demo mode.
+  mcp: {
+    servers: {
+      erp: {
+        // Streamable-HTTP MCP transport exposed by mcp-erp-server inside clawnet.
+        transport: "http",
+        url: "http://mcp-erp:8069/",
+        // Hard cap: never let the agent attempt mutating ERP tools, even if the server adds some.
+        allowTools: ["list_invoices", "get_partner", "search_products"],
+        readOnly: true,
+      },
+    },
+  },
+
+  // Scheduled "heartbeat" jobs. Keys: name / schedule (cron 5-field) / skill / args / deliver / session.
+  // INTEGRATION.md references THIS block as the source of truth for the cron shape.
+  // Note: re-validate these key names against your installed OpenClaw version's automation docs.
+  cron: [
+    {
+      name: "weekday-job-hunt",
+      schedule: "0 8 * * 1-5",            // every weekday at 08:00 (server local time)
+      skill: "job-hunt",
+      args: { q: "python odoo backend", remote: true, min_salary: 55000, limit: 10 },
+      deliver: "telegram",               // DM the formatted results back to the owner
+      session: "main",                   // run as the trusted main session
+    },
+  ],
+}

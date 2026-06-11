@@ -1,0 +1,35 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# OpenClaw runtime config + workspace state (lives under ~/.openclaw at runtime;
+# if a local copy lands in the repo, keep it out)
+.openclaw/
+openclaw/pairing*
+*.secret
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+
+# Python caches + test artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.venv-test/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node
+node_modules/
+npm-debug.log*
